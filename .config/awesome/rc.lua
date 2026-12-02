@@ -627,15 +627,32 @@ awful.rules.rules = {
           properties = { focus = true, floating = true } },
 }
 
-for s=1,screen:count() do
-  for t =1,9 do
-    local name = "s" .. s .. "t" .. t
-    table.insert(awful.rules.rules, { rule = { name = name }, properties = { screen = s, tag = screen[s].tags[t]} })
+-- Screens are found by output name, so placement doesn't depend on screen
+-- indices (which change with the number of monitors and their order)
+local function screen_by_output(name)
+  for s in screen do
+    if s.outputs[name] then return s end
   end
 end
 
-local screen_lookup = {2, 1, 3}
+local left   = screen_by_output("DP-5")
+local middle = screen_by_output("DP-2")
+local right  = screen_by_output("DP-1")
+local small  = screen_by_output("HDMI-0")
 
+local function place(rule, s, t)
+  if s then
+    table.insert(awful.rules.rules, { rule = rule, properties = { screen = s, tag = s.tags[t]} })
+  end
+end
+
+-- Windows named "s<screen>t<tag>": s1 = right, s2 = middle, s3 = left, s4 = small
+local numbered_screens = { right or screen[1], middle, left, small }
+for i, s in pairs(numbered_screens) do
+  for t =1,9 do
+    place({ name = "s" .. i .. "t" .. t }, s, t)
+  end
+end
 
 
 if screen:count() == 1 then
@@ -647,19 +664,38 @@ if screen:count() == 1 then
 
 end
 
-if screen:count() == 3 then
-  table.insert(awful.rules.rules, { rule = { class = "Chromium" }, properties = { screen = screen_lookup[2], tag = screen[screen_lookup[2]].tags[1]} })
-  table.insert(awful.rules.rules, { rule = { class = "Chromium", role = "pop-up" }, properties = { screen = screen_lookup[3], tag = screen[screen_lookup[3]].tags[4]} })
-  table.insert(awful.rules.rules, { rule = { name = "livereload" }, properties = { screen = screen_lookup[2], tag = screen[screen_lookup[2]].tags[9]} })
-  table.insert(awful.rules.rules, { rule = { name = "termDev" }, properties = { screen = screen_lookup[2], tag = screen[screen_lookup[2]].tags[2]} })
-  table.insert(awful.rules.rules, { rule = { name = "vimDev" }, properties = { screen = screen_lookup[3], tag = screen[screen_lookup[3]].tags[1]} })
+if screen:count() > 1 then
+  place({ class = "Chromium" }, right, 1)
+  place({ class = "Chromium", role = "pop-up" }, middle, 4)
+  place({ name = "livereload" }, middle, 9)
+  place({ name = "termDev" }, middle, 2)
+  place({ name = "vimDev" }, right, 1)
 
-table.insert(awful.rules.rules, { rule = { name = "weechat" }, properties = { screen = screen_lookup[1], tag = screen[screen_lookup[1]].tags[1]} })
-table.insert(awful.rules.rules, { rule = { class = "Google-chrome" }, properties = { screen = screen_lookup[1], tag = screen[screen_lookup[1]].tags[2]} })
-table.insert(awful.rules.rules, { rule = { class = "Slack" }, properties = { screen = screen_lookup[1], tag = screen[screen_lookup[1]].tags[3]} })
-table.insert(awful.rules.rules, { rule = { class = "discord" }, properties = { screen = screen_lookup[1], tag = screen[screen_lookup[1]].tags[3]} })
-table.insert(awful.rules.rules, { rule = { class = "Steam" }, properties = { screen = screen_lookup[1], tag = screen[screen_lookup[1]].tags[6]} })
-table.insert(awful.rules.rules, { rule = { class = "Skype" }, properties = { screen = screen_lookup[1], tag = screen[screen_lookup[1]].tags[4]} })
+  place({ name = "weechat" }, left, 1)
+  -- Chrome windows fill these slots in order: left/2, middle/5, right/1.
+  -- Extra windows go to middle/5. On awesome restart, Chrome windows keep
+  -- the tag they were on.
+  local chrome_slots = {}
+  if left   then table.insert(chrome_slots, left.tags[2])   end
+  if middle then table.insert(chrome_slots, middle.tags[5]) end
+  if right  then table.insert(chrome_slots, right.tags[1])  end
+  table.insert(awful.rules.rules, { rule = { class = "Google-chrome", type = "normal" }, callback = function(c)
+    if awesome.startup or c.transient_for then return end
+    local function has_chrome(t)
+      for _, other in ipairs(t:clients()) do
+        if other ~= c and other.class == "Google-chrome" then return true end
+      end
+    end
+    local target = middle and middle.tags[5] or chrome_slots[1]
+    for _, t in ipairs(chrome_slots) do
+      if not has_chrome(t) then target = t break end
+    end
+    if target then c:move_to_tag(target) end
+  end })
+  place({ class = "[Ss]lack" }, left, 3)
+  place({ class = "[Dd]iscord" }, left, 4)
+  place({ class = "[Ss]team" }, left, 6)
+  place({ class = "[Ss]kype" }, left, 4)
 end
 
 -- }}}

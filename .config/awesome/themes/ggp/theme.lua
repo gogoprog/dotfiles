@@ -16,7 +16,7 @@ local os      = { getenv = os.getenv, setlocale = os.setlocale }
 local theme                                     = {}
 theme.dir                                       = os.getenv("HOME") .. "/.config/awesome/themes/ggp"
 theme.wallpaper                                 = theme.dir .. "/wall80.png"
-theme.font                                      = "xos4 Terminus 8"
+theme.font                                      = "xos4 Terminus 10"
 theme.fg_normal                                 = "#BBBBBB"
 theme.fg_focus                                  = "#78A4FF"
 theme.bg_normal                                 = "#111111"
@@ -298,7 +298,7 @@ local small_spr = wibox.widget.textbox(markup.font("Tamzen 4", " "))
 local bar_spr   = wibox.widget.textbox(markup.font("Tamzen 3", " ") .. markup.fontfg(theme.font, "#333333", "|") .. markup.font("Tamzen 5", " "))
 
 -- Claude Code sessions
-local claudewidget = require("claudewidget").new({ font = "xos4 Terminus 9", separator = bar_spr })
+local claudewidget = require("claudewidget").new({ font = "xos4 Terminus 11", separator = bar_spr })
 
 function theme.at_screen_connect(s)
     -- Quake application
@@ -332,7 +332,7 @@ function theme.at_screen_connect(s)
     s.mytasklist = awful.widget.tasklist(s, awful.widget.tasklist.filter.currenttags, awful.util.tasklist_buttons)
 
     -- Create the wibox
-    s.mywibox = awful.wibar({ position = "top", screen = s, height = 18, bg = theme.bg_normal, fg = theme.fg_normal })
+    s.mywibox = awful.wibar({ position = "top", screen = s, height = 22, bg = theme.bg_normal, fg = theme.fg_normal })
 
     -- Add widgets to the wibox
     s.mywibox:setup {
