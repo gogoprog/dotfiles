@@ -297,7 +297,7 @@ local small_spr = wibox.widget.textbox(markup.font("Tamzen 4", " "))
 local bar_spr   = wibox.widget.textbox(markup.font("Tamzen 3", " ") .. markup.fontfg(theme.font, "#333333", "|") .. markup.font("Tamzen 5", " "))
 
 -- Claude Code sessions
-local claudewidget = require("claudewidget").new({ font = theme.font, separator = bar_spr })
+local claudewidget = require("claudewidget").new({ font = "xos4 Terminus 9", separator = bar_spr })
 
 function theme.at_screen_connect(s)
     -- Quake application

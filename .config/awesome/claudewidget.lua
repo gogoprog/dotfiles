@@ -12,20 +12,47 @@ local claudewidget = {}
 
 -- One line per session, tab separated:
 -- pid, elapsed, tty, rss, state, state since, session, branch, tool, message, prompt, X window, cwd
-local list_cmd = { "bash", "-c", [[
-f() { cat "$d/$1" 2>/dev/null | tr -d '\n' | tr '\t' ' '; }
-for p in $(pgrep -x claude); do
+-- Runs every poll, so it sticks to bash builtins: only pgrep, ps and readlink are spawned.
+local list_cmd = { "bash", "-c", [=[
+pids=$(pgrep -x claude) || exit 0
+declare -A elapsed tty rss
+while read -r p e t r; do
+  elapsed[$p]=$e tty[$p]=$t rss[$p]=$r
+done < <(ps -o pid=,etimes=,tty=,rss= -p "${pids//$'\n'/,}")
+
+# Reads the first line of a state file into the variable named $1, tabs replaced.
+f() {
+  local -n var=$1
+  var=
+  { IFS= read -r var < "$d/$1"; } 2>/dev/null
+  var=${var//$'\t'/ }
+}
+
+for p in $pids; do
   d="$HOME/.cache/claude-state/$p"
   cwd=$(readlink "/proc/$p/cwd")
-  read -r elapsed tty rss <<< "$(ps -o etimes=,tty=,rss= -p "$p")"
-  since=$(stat -c %Y "$d/state" 2>/dev/null)
-  branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
-  window=$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | sed -n 's/^WINDOWID=//p')
-  printf '%s\t' "$p" "$elapsed" "$tty" "$rss" "$(f state)" "${since:-0}" "$(f session)" \
-    "$branch" "$(f tool)" "$(f message)" "$(f prompt)" "$window"
+  f state; f since; f session; f tool; f message; f prompt
+
+  branch= dir=$cwd
+  while [ -n "$dir" ]; do
+    if [ -f "$dir/.git/HEAD" ]; then
+      IFS= read -r head < "$dir/.git/HEAD"
+      branch=${head#ref: refs/heads/}
+      break
+    fi
+    dir=${dir%/*}
+  done
+
+  window=
+  while IFS= read -r -d '' kv; do
+    [[ $kv == WINDOWID=* ]] && window=${kv#WINDOWID=}
+  done < "/proc/$p/environ" 2>/dev/null
+
+  printf '%s\t' "$p" "${elapsed[$p]}" "${tty[$p]}" "${rss[$p]}" "$state" "${since:-0}" \
+    "$session" "${branch:0:40}" "$tool" "$message" "$prompt" "$window"
   printf '%s\n' "$cwd"
 done
-]] }
+]=] }
 
 local spinner_frames = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 
@@ -167,6 +194,9 @@ function claudewidget.new(args)
     return sep
   end
 
+  local entry_padding = args.entry_padding or 6
+  local outer_padding = args.outer_padding or 8
+
   local layout = wibox.layout.fixed.horizontal()
   local none = wibox.widget.textbox()
   set_markup(none, span(colors.unknown, "claude: none"))
@@ -176,9 +206,17 @@ function claudewidget.new(args)
   local shown_pids = nil
   local frame = 1
 
-  local function redraw()
+  -- Every set_markup relayouts the wibar, so only touch entries whose text changed.
+  local function redraw(only_working)
     for _, s in ipairs(sessions) do
-      set_markup(entries[s.pid].textbox, render_entry(s, frame))
+      if not only_working or s.state == "working" then
+        local entry = entries[s.pid]
+        local text = render_entry(s, frame)
+        if text ~= entry.markup then
+          entry.markup = text
+          set_markup(entry.textbox, text)
+        end
+      end
     end
   end
 
@@ -202,15 +240,15 @@ function claudewidget.new(args)
       if i > 1 then
         layout:add(make_separator())
       end
-      layout:add(entries[s.pid].textbox)
+      layout:add(entries[s.pid].widget)
     end
   end
 
   local spinner = gears.timer({
-    timeout = args.frame_time or 0.1,
+    timeout = args.frame_time or 0.2,
     callback = function()
       frame = frame % #spinner_frames + 1
-      redraw()
+      redraw(true)
     end,
   })
 
@@ -225,19 +263,27 @@ function claudewidget.new(args)
       working = working or s.state == "working"
       if not entries[s.pid] then
         local textbox = wibox.widget.textbox()
+        -- The padding is part of the entry, so it also shows the tooltip and takes clicks.
+        local padded = wibox.container.margin(textbox, entry_padding, entry_padding)
         local entry = {
           textbox = textbox,
-          tooltip = awful.tooltip({ objects = { textbox }, font = font }),
+          widget = padded,
+          tooltip = awful.tooltip({ objects = { padded }, font = font }),
         }
-        textbox:buttons(gears.table.join(awful.button({ }, 1, function()
+        padded:buttons(gears.table.join(awful.button({ }, 1, function()
           if not focus_window(entry.window) then
             naughty.notify({ text = "No terminal window found for Claude session " .. s.name })
           end
         end)))
         entries[s.pid] = entry
       end
-      entries[s.pid].window = s.window
-      entries[s.pid].tooltip.text = render_tooltip(s, now)
+      local entry = entries[s.pid]
+      entry.window = s.window
+      local tip = render_tooltip(s, now)
+      if tip ~= entry.tip then
+        entry.tip = tip
+        entry.tooltip.text = tip
+      end
     end
     for pid in pairs(entries) do
       if not alive[pid] then
@@ -255,9 +301,9 @@ function claudewidget.new(args)
     redraw()
   end
 
-  awful.widget.watch(list_cmd, args.timeout or 1, function(_, stdout) update(stdout) end, layout)
+  awful.widget.watch(list_cmd, args.timeout or 2, function(_, stdout) update(stdout) end, layout)
 
-  return layout
+  return wibox.container.margin(layout, outer_padding, outer_padding)
 end
 
 -- Exposed for testing outside awesome.

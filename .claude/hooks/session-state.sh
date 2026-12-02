@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Records this Claude Code session's state for the awesome wibar widget, in
 # ~/.cache/claude-state/<claude pid>/:
-#   state    idle | working | waiting   (mtime = when the state last changed)
+#   state    idle | working | waiting
+#   since    epoch seconds when the state last changed
 #   session  session id
 #   prompt   last prompt sent
 #   tool     tool currently running, with a short summary of its input
@@ -32,8 +33,11 @@ field() {
   jq -j "($1) // empty" <<< "$input" 2>/dev/null | tr '\t\n' '  ' | cut -c1-200
 }
 
-# Only rewrite the state when it changes, so its mtime tells how long it has lasted.
-[ "$(cat "$dir/state" 2>/dev/null)" != "$state" ] && echo "$state" > "$dir/state"
+# Only rewrite the state when it changes, recording when that happened.
+if [ "$(cat "$dir/state" 2>/dev/null)" != "$state" ]; then
+  echo "$state" > "$dir/state"
+  printf '%(%s)T' -1 > "$dir/since"
+fi
 
 session=$(field '.session_id')
 [ -n "$session" ] && echo "$session" > "$dir/session"
