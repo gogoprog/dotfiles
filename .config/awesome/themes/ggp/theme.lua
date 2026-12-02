@@ -296,6 +296,9 @@ local spr       = wibox.widget.textbox(' ')
 local small_spr = wibox.widget.textbox(markup.font("Tamzen 4", " "))
 local bar_spr   = wibox.widget.textbox(markup.font("Tamzen 3", " ") .. markup.fontfg(theme.font, "#333333", "|") .. markup.font("Tamzen 5", " "))
 
+-- Claude Code sessions
+local claudewidget = require("claudewidget").new({ font = theme.font, separator = bar_spr })
+
 function theme.at_screen_connect(s)
     -- Quake application
     -- s.quake = lain.util.quake({ app = awful.util.terminal })
@@ -358,6 +361,8 @@ function theme.at_screen_connect(s)
             --fsicon,
             --fswidget,
             --bar_spr,
+            claudewidget,
+            bar_spr,
             volicon,
             volumewidget,
             bar_spr,
