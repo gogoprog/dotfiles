@@ -11,10 +11,14 @@ local naughty = require("naughty")
 local claudewidget = {}
 
 -- One line per session, tab separated:
--- pid, elapsed, tty, rss, state, state since, session, branch, tool, message, prompt, X window, cwd
+-- pid, elapsed, tty, rss, state, state since, session, branch, tool, message, prompt, X window,
+-- background shells, cwd
+-- Background shells are "<seconds running> <command>" items separated by \x1f.
 -- Runs every poll, so it sticks to bash builtins: only pgrep, ps and readlink are spawned.
 local list_cmd = { "bash", "-c", [=[
 pids=$(pgrep -x claude) || exit 0
+read -r uptime _ < /proc/uptime
+uptime=${uptime%.*}
 declare -A elapsed tty rss
 while read -r p e t r; do
   elapsed[$p]=$e tty[$p]=$t rss[$p]=$r
@@ -48,8 +52,30 @@ for p in $pids; do
     [[ $kv == WINDOWID=* ]] && window=${kv#WINDOWID=}
   done < "/proc/$p/environ" 2>/dev/null
 
+  # Shells started by the Bash tool are children sourcing a shell snapshot; the command
+  # is the eval'd string. The one the current Bash tool call runs is not background.
+  shells= kids=()
+  for t in /proc/$p/task/*/children; do
+    k=()
+    { read -r -a k < "$t"; } 2>/dev/null
+    kids+=("${k[@]}")
+  done
+  for c in "${kids[@]}"; do
+    cl=
+    while IFS= read -r -d '' arg; do cl+="$arg "; done < "/proc/$c/cmdline" 2>/dev/null
+    [[ $cl == *shell-snapshots* ]] || continue
+    cmd=${cl#*&& eval \'}
+    cmd=${cmd%\' < /dev/null*}
+    cmd=${cmd//\'\"\'\"\'/\'}
+    cmd=${cmd//[$'\t\n']/ }
+    [ "$state" = working ] && [ "${tool:0:6}" = "Bash: " ] && [ "${tool:6:40}" = "${cmd:0:40}" ] && continue
+    { read -r stat < "/proc/$c/stat"; } 2>/dev/null || continue
+    set -- ${stat##*) }
+    shells+="${shells:+$'\x1f'}$((uptime - ${20} / 100)) ${cmd:0:400}"
+  done
+
   printf '%s\t' "$p" "${elapsed[$p]}" "${tty[$p]}" "${rss[$p]}" "$state" "${since:-0}" \
-    "$session" "${branch:0:40}" "$tool" "$message" "$prompt" "$window"
+    "$session" "${branch:0:40}" "$tool" "$message" "$prompt" "$window" "$shells"
   printf '%s\n' "$cwd"
 done
 ]=] }
@@ -61,6 +87,7 @@ local colors = {
   waiting = "#EB8F8F",
   idle    = "#8FEB8F",
   unknown = "#666666",
+  shells  = "#8FB8EB",
 }
 
 local function format_duration(seconds)
@@ -89,7 +116,20 @@ local function parse(stdout)
     for field in (line .. "\t"):gmatch("([^\t]*)\t") do
       table.insert(f, field)
     end
-    if #f == 13 and f[1]:match("^%d+$") then
+    if #f == 14 and f[1]:match("^%d+$") then
+      local shells = {}
+      for item in f[13]:gmatch("[^\31]+") do
+        local seconds, cmd = item:match("^(%-?%d+) (.*)$")
+        if seconds then
+          -- Drop leading "VAR=value;" assignments so the actual command shows.
+          local stripped
+          repeat
+            stripped = cmd
+            cmd = cmd:gsub("^[%a_][%w_]*=%S*;%s*", "")
+          until cmd == stripped
+          table.insert(shells, { elapsed = math.max(0, tonumber(seconds)), cmd = cmd })
+        end
+      end
       table.insert(sessions, {
         pid     = f[1],
         elapsed = tonumber(f[2]) or 0,
@@ -103,8 +143,9 @@ local function parse(stdout)
         message = f[10],
         prompt  = f[11],
         window  = tonumber(f[12]),
-        dir     = f[13],
-        name    = f[13]:match("([^/]+)/*$") or f[13],
+        shells  = shells,
+        dir     = f[14],
+        name    = f[14]:match("([^/]+)/*$") or f[14],
       })
     end
   end
@@ -129,25 +170,43 @@ local function span(color, text)
   return string.format("<span foreground='%s'>%s</span>", color, gears.string.xml_escape(text))
 end
 
-local function state_icon(state, frame)
-  if state == "working" then
-    return spinner_frames[frame]
-  elseif state == "waiting" then
-    return "!"
-  elseif state == "idle" then
-    return "✓"
-  end
-  return "?"
+-- Idle sessions still running background shells (e.g. a long build) keep animating, in blue.
+local function busy_in_background(s)
+  return #s.shells > 0 and (s.state == "idle" or s.state == "unknown")
+end
+
+local function is_animated(s)
+  return s.state == "working" or busy_in_background(s)
 end
 
 local function render_entry(s, frame)
-  return span(colors[s.state], state_icon(s.state, frame) .. " " .. s.name)
+  local color, icon
+  if s.state == "working" then
+    color, icon = colors.working, spinner_frames[frame]
+  elseif s.state == "waiting" then
+    color, icon = colors.waiting, "!"
+  elseif busy_in_background(s) then
+    color, icon = colors.shells, spinner_frames[frame]
+  elseif s.state == "idle" then
+    color, icon = colors.idle, "✓"
+  else
+    color, icon = colors.unknown, "?"
+  end
+
+  local text = span(color, icon .. " " .. s.name)
+  if #s.shells > 0 then
+    text = text .. span(colors.shells, " ⚙" .. #s.shells)
+  end
+  return text
 end
 
 local function render_tooltip(s, now)
   local header = s.name .. " — " .. s.state
   if s.state ~= "unknown" and s.since > 0 then
     header = header .. " for " .. format_duration(math.max(0, now - s.since))
+  end
+  if #s.shells > 0 then
+    header = header .. string.format(", %d background shell%s", #s.shells, #s.shells > 1 and "s" or "")
   end
 
   local lines = { header, "" }
@@ -164,6 +223,9 @@ local function render_tooltip(s, now)
     add("doing", truncate(s.tool, 80))
   elseif s.state == "waiting" then
     add("asking", truncate(s.message, 80))
+  end
+  for i, shell in ipairs(s.shells) do
+    add(i == 1 and "shells" or "", format_duration(shell.elapsed) .. "  " .. truncate(shell.cmd, 72))
   end
   add("session", s.session:sub(1, 8))
   add("process", string.format("pid %s · %s · up %s · %d MB",
@@ -207,9 +269,9 @@ function claudewidget.new(args)
   local frame = 1
 
   -- Every set_markup relayouts the wibar, so only touch entries whose text changed.
-  local function redraw(only_working)
+  local function redraw(only_animated)
     for _, s in ipairs(sessions) do
-      if not only_working or s.state == "working" then
+      if not only_animated or is_animated(s) then
         local entry = entries[s.pid]
         local text = render_entry(s, frame)
         if text ~= entry.markup then
@@ -260,7 +322,7 @@ function claudewidget.new(args)
     local now = os.time()
     for _, s in ipairs(sessions) do
       alive[s.pid] = true
-      working = working or s.state == "working"
+      working = working or is_animated(s)
       if not entries[s.pid] then
         local textbox = wibox.widget.textbox()
         -- The padding is part of the entry, so it also shows the tooltip and takes clicks.
