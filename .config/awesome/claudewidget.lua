@@ -307,7 +307,7 @@ function claudewidget.new(args)
   end
 
   local spinner = gears.timer({
-    timeout = args.frame_time or 0.2,
+    timeout = args.frame_time or 0.25,
     callback = function()
       frame = frame % #spinner_frames + 1
       redraw(true)
