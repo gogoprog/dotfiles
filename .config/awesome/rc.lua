@@ -627,18 +627,25 @@ awful.rules.rules = {
           properties = { focus = true, floating = true } },
 }
 
--- Screens are found by output name, so placement doesn't depend on screen
--- indices (which change with the number of monitors and their order)
+-- Screens are found by their position, so placement doesn't depend on screen
+-- indices or output names (which differ between machines)
 local function screen_by_output(name)
   for s in screen do
     if s.outputs[name] then return s end
   end
 end
 
-local left   = screen_by_output("DP-5")
-local middle = screen_by_output("DP-2")
-local right  = screen_by_output("DP-1")
-local small  = screen_by_output("HDMI-0")
+-- With more than 3 monitors, HDMI-0 is the small one and is kept out of
+-- the left-to-right ordering
+local small = screen:count() > 3 and screen_by_output("HDMI-0") or nil
+
+local ordered = {}
+for s in screen do
+  if s ~= small then table.insert(ordered, s) end
+end
+table.sort(ordered, function(a, b) return a.geometry.x < b.geometry.x end)
+
+local left, middle, right = ordered[1], ordered[2], ordered[3]
 
 local function place(rule, s, t)
   if s then
