@@ -9,4 +9,7 @@ numlockx &
 serve-code &
 #barrier &
 guake &
+export XDG_CURRENT_DESKTOP=GNOME
+systemctl --user import-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP
 exec awesome

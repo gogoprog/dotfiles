@@ -50,7 +50,7 @@ PROMPT='%{%f%k%b%}
 %{%}$(_prompt_char)%{%} %#%{%f%k%b%} '
 
 # RPROMPT='!%{%B%F{cyan}%}%!%{%f%k%b%}'
-RPROMPT="[%D{%d/%m/%y} |%@]"
+RPROMPT="[%D{%d/%m/%y} | %@]"
 
 autoload -Uz up-line-or-beginning-search
 autoload -Uz down-line-or-beginning-search
@@ -103,8 +103,6 @@ bindkey -s '' 'urxvt &'
 
 # OPAM configuration
 . /home/gogoprog/.opam/opam-init/init.zsh > /dev/null 2> /dev/null || true
-
-eval "$(direnv hook zsh)"
 
 export MAKEFLAGS=-j`nproc`
 

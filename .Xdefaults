@@ -6,7 +6,7 @@ Xft.hinting: 1
 Xft.antialias: 1
 Xft.rgba: rgb
 
-urxvt*font: xft:JetBrains Mono:style=Regular:pixelsize=12, xft:Monaco for Powerline:pixelsize=12, xft:Monaco:pixelsize=12
+urxvt*font: xft:JetBrains Mono:style=Regular:pixelsize=12, xft:Monaco for Powerline:pixelsize=12, xft:Monaco:pixelsize=12, xft:Noto Sans Symbols 2:pixelsize=12, xft:Symbola:pixelsize=12
 urxvt.utf8: true
 urxvt.locale: true
 urxvt.letterSpace: 0
