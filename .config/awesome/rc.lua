@@ -663,8 +663,8 @@ end
 
 
 if screen:count() == 1 then
-  table.insert(awful.rules.rules, { rule = { class = "Google-chrome" }, properties = { screen = 1, tag = screen[1].tags[5]} })
-  table.insert(awful.rules.rules, { rule = { class = "Google-chrome", role = "pop-up" }, properties = { screen = 1, tag = screen[1].tags[5]} })
+  table.insert(awful.rules.rules, { rule = { class = "Google-chrome" }, properties = { screen = 1, tag = screen[1].tags[2]} })
+  table.insert(awful.rules.rules, { rule = { class = "Google-chrome", role = "pop-up" }, properties = { screen = 1, tag = screen[1].tags[2]} })
   table.insert(awful.rules.rules, { rule = { name = "livereload" }, properties = { screen = 1, tag = screen[1].tags[9]} })
   table.insert(awful.rules.rules, { rule = { name = "termDev" }, properties = { screen = 1, tag = screen[1].tags[6]} })
   table.insert(awful.rules.rules, { rule = { name = "vimDev" }, properties = { screen = 1, tag = screen[1].tags[4]} })
