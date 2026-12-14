@@ -703,6 +703,8 @@ if screen:count() > 1 then
   place({ class = "[Dd]iscord" }, left, 4)
   place({ class = "[Ss]team" }, left, 6)
   place({ class = "[Ss]kype" }, left, 4)
+  place({ class = "Xephyr" }, right, 4)
+  place({ class = "[Rr]emmina$" }, right, 9)
 end
 
 -- }}}
