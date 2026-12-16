@@ -14,9 +14,24 @@ local claudewidget = {}
 -- pid, elapsed, tty, rss, state, state since, session, branch, tool, message, prompt, X window,
 -- background shells, cwd
 -- Background shells are "<seconds running> <command>" items separated by \x1f.
--- Runs every poll, so it sticks to bash builtins: only pgrep, ps and readlink are spawned.
+-- Runs every poll, so it sticks to bash builtins: only ps and readlink are spawned.
+-- Sessions are found via ~/.cache/claude-state/ (one dir per pid, created by the
+-- SessionStart hook) instead of pgrep, which walks all of /proc: measured on the
+-- real script, ~3200 syscalls per poll instead of ~16900. SessionEnd is missed on
+-- SIGKILL and leaves a stale dir behind, so each pid is confirmed alive and still
+-- named claude.
 local list_cmd = { "bash", "-c", [=[
-pids=$(pgrep -x claude) || exit 0
+pids=
+for d in "$HOME/.cache/claude-state"/*; do
+  [ -d "$d" ] || continue
+  p=${d##*/}
+  case $p in ''|*[!0-9]*) continue ;; esac
+  { read -r c < "/proc/$p/comm"; } 2>/dev/null || continue
+  [ "$c" = claude ] || continue
+  pids+="$p"$'\n'
+done
+pids=${pids%$'\n'}
+[ -n "$pids" ] || exit 0
 read -r uptime _ < /proc/uptime
 uptime=${uptime%.*}
 declare -A elapsed tty rss

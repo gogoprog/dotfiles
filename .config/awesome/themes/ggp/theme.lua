@@ -136,6 +136,10 @@ local mail = lain.widgets.imap({
 
 -- MPD
 local mpdicon = wibox.widget.imagebox()
+-- Disabled: theme.mpd.widget is commented out of the wibar below, yet lain still
+-- starts a 2s timer spawning zsh+curl at a dead mpd on port 6600. Uncommenting
+-- the wibar line requires re-enabling this first.
+--[[
 theme.mpd = lain.widgets.mpd({
     settings = function()
         if mpd_now.state == "play" then
@@ -157,6 +161,7 @@ theme.mpd = lain.widgets.mpd({
         widget:set_markup(markup.font(theme.font, markup(blue, title) .. artist))
     end
 })
+--]]
 
 -- Battery
 --[[
@@ -287,9 +292,13 @@ local volumebg = wibox.container.background(theme.volume.bar, "#474747", gears.s
 local volumewidget = wibox.container.margin(volumebg, 2, 7, 4, 4)
 
 -- Weather
+-- Disabled: never added to the wibar, but lain still started a 15-min timer
+-- firing two openweathermap curls for a placeholder city_id and no APPID.
+--[[
 theme.weather = lain.widgets.weather({
     city_id = 2643743, -- placeholder (London)
 })
+--]]
 
 -- Separators
 local first     = wibox.widget.textbox(markup.font("Tamzen 3", " "))
