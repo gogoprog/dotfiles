@@ -272,9 +272,15 @@ screen.connect_signal("property::geometry", function(s)
 end)
 -- Create a wibox for each screen and add it
 awful.util.mysystray = wibox.widget.systray()
-awful.screen.connect_for_each_screen(function(s) beautiful.at_screen_connect(s) end)
+awful.screen.connect_for_each_screen(function(s)
+    beautiful.at_screen_connect(s)
+end)
 -- }}}
 
+
+-- Notification Center
+-- local popup = require("botifs.notif-center.notif_popup")
+-- }}}
 
 -- {{{ Mouse bindings
 root.buttons(awful.util.table.join(
@@ -313,6 +319,12 @@ globalkeys = awful.util.table.join(
     -- awful.key({ modkey,           }, "s",      
     -- hotkeys_popup.show_help,
               -- {description="show help", group="awesome"}),
+
+
+    -- personal widget notification center (needs the popup require above)
+    -- awful.key({ modkey }, "d", function() popup.visible=not popup.visible end,
+    --     {description = "show notification center", group = "awesome"}),
+
     -- Tag browsing
     awful.key({ modkey,           }, "Left",   awful.tag.viewprev,
               {description = "view previous", group = "tag"}),
