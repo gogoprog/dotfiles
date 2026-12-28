@@ -12,7 +12,8 @@ local claudewidget = {}
 
 -- One line per session, tab separated:
 -- pid, elapsed, tty, rss, state, state since, session, branch, tool, message, prompt, X window,
--- background shells, cwd
+-- tmux, background shells, cwd
+-- tmux is "<socket>\x1f<pane>" when the session runs inside tmux, empty otherwise.
 -- Background shells are "<seconds running> <command>" items separated by \x1f.
 -- Runs every poll, so it sticks to bash builtins: only ps and readlink are spawned.
 -- Sessions are found via ~/.cache/claude-state/ (one dir per pid, created by the
@@ -62,10 +63,15 @@ for p in $pids; do
     dir=${dir%/*}
   done
 
-  window=
+  window= tmux= pane=
   while IFS= read -r -d '' kv; do
-    [[ $kv == WINDOWID=* ]] && window=${kv#WINDOWID=}
+    case $kv in
+      WINDOWID=*) window=${kv#WINDOWID=} ;;
+      TMUX=*) tmux=${kv#TMUX=} ;;
+      TMUX_PANE=*) pane=${kv#TMUX_PANE=} ;;
+    esac
   done < "/proc/$p/environ" 2>/dev/null
+  [ -n "$tmux" ] && [ -n "$pane" ] && tmux="${tmux%%,*}"$'\x1f'"$pane" || tmux=
 
   # Shells started by the Bash tool are children sourcing a shell snapshot; the command
   # is the eval'd string. The one the current Bash tool call runs is not background.
@@ -90,7 +96,7 @@ for p in $pids; do
   done
 
   printf '%s\t' "$p" "${elapsed[$p]}" "${tty[$p]}" "${rss[$p]}" "$state" "${since:-0}" \
-    "$session" "${branch:0:40}" "$tool" "$message" "$prompt" "$window" "$shells"
+    "$session" "${branch:0:40}" "$tool" "$message" "$prompt" "$window" "$tmux" "$shells"
   printf '%s\n' "$cwd"
 done
 ]=] }
@@ -131,9 +137,9 @@ local function parse(stdout)
     for field in (line .. "\t"):gmatch("([^\t]*)\t") do
       table.insert(f, field)
     end
-    if #f == 14 and f[1]:match("^%d+$") then
+    if #f == 15 and f[1]:match("^%d+$") then
       local shells = {}
-      for item in f[13]:gmatch("[^\31]+") do
+      for item in f[14]:gmatch("[^\31]+") do
         local seconds, cmd = item:match("^(%-?%d+) (.*)$")
         if seconds then
           -- Drop leading "VAR=value;" assignments so the actual command shows.
@@ -158,9 +164,13 @@ local function parse(stdout)
         message = f[10],
         prompt  = f[11],
         window  = tonumber(f[12]),
+        tmux    = f[13]:match("^([^\31]+)\31(.+)$") and {
+          socket = f[13]:match("^([^\31]+)"),
+          pane   = f[13]:match("\31(.+)$"),
+        } or nil,
         shells  = shells,
-        dir     = f[14],
-        name    = f[14]:match("([^/]+)/*$") or f[14],
+        dir     = f[15],
+        name    = f[15]:match("([^/]+)/*$") or f[15],
       })
     end
   end
@@ -179,6 +189,48 @@ local function focus_window(window)
     end
   end
   return false
+end
+
+-- Selects the session's tmux pane, then prints "window <X window>" for a tmux client attached
+-- to its tmux session in a local terminal, or "detached <tmux session id>" when there is none.
+local tmux_cmd = [=[
+sock=$1 pane=$2
+id=$(tmux -S "$sock" display-message -p -t "$pane" '#{session_id}') || exit 1
+tmux -S "$sock" select-window -t "$pane" \; select-pane -t "$pane"
+for c in $(tmux -S "$sock" list-clients -t "$id" -F '#{client_pid}'); do
+  while IFS= read -r -d '' kv; do
+    [[ $kv == WINDOWID=* ]] && echo "window ${kv#WINDOWID=}"
+  done < "/proc/$c/environ" 2>/dev/null
+done
+echo "detached $id"
+]=]
+
+-- Brings up the terminal a session runs in. Inside tmux, focuses a terminal attached to it or
+-- opens a new one attaching to it. Otherwise focuses its terminal window, and when there is
+-- none (closed, or started over ssh) opens a terminal in the session's directory.
+local function focus_session(s, terminal)
+  if s.tmux then
+    awful.spawn.easy_async({ "bash", "-c", tmux_cmd, "-", s.tmux.socket, s.tmux.pane }, function(stdout)
+      for window in stdout:gmatch("window (%d+)") do
+        if focus_window(tonumber(window)) then
+          return
+        end
+      end
+      local id = stdout:match("detached (%S+)")
+      if id then
+        awful.spawn({ terminal, "-e", "tmux", "-S", s.tmux.socket, "attach", "-t", id })
+      else
+        naughty.notify({ text = "tmux pane of Claude session " .. s.name .. " not found" })
+      end
+    end)
+    return
+  end
+  if focus_window(s.window) then
+    return
+  end
+  naughty.notify({ text = "No terminal window for Claude session " .. s.name
+    .. (s.tty ~= "?" and " (" .. s.tty .. ")" or "") .. ", opening one in its directory" })
+  awful.spawn({ terminal, "-cd", s.dir })
 end
 
 local function span(color, text)
@@ -246,7 +298,13 @@ local function render_tooltip(s, now)
   add("process", string.format("pid %s · %s · up %s · %d MB",
     s.pid, s.tty, format_duration(s.elapsed), math.floor(s.rss / 1024)))
   table.insert(lines, "")
-  table.insert(lines, s.window and "click to focus its terminal" or "terminal window unknown")
+  if s.tmux then
+    table.insert(lines, "click to focus its tmux pane")
+  elseif s.window then
+    table.insert(lines, "click to focus its terminal")
+  else
+    table.insert(lines, "terminal window unknown, click to open one in its directory")
+  end
 
   return table.concat(lines, "\n")
 end
@@ -254,6 +312,7 @@ end
 function claudewidget.new(args)
   args = args or {}
   local font = args.font
+  local terminal = args.terminal or awful.util.terminal or "xterm"
 
   local function set_markup(textbox, text)
     if font then
@@ -348,14 +407,12 @@ function claudewidget.new(args)
           tooltip = awful.tooltip({ objects = { padded }, font = font }),
         }
         padded:buttons(gears.table.join(awful.button({ }, 1, function()
-          if not focus_window(entry.window) then
-            naughty.notify({ text = "No terminal window found for Claude session " .. s.name })
-          end
+          focus_session(entry.session, terminal)
         end)))
         entries[s.pid] = entry
       end
       local entry = entries[s.pid]
-      entry.window = s.window
+      entry.session = s
       local tip = render_tooltip(s, now)
       if tip ~= entry.tip then
         entry.tip = tip

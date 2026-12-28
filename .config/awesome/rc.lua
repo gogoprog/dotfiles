@@ -725,6 +725,37 @@ client.connect_signal("manage", function (c)
 
 end)
 
+-- On restart awesome puts clients back by global tag number (_NET_WM_DESKTOP), which shifts
+-- whenever the screen order changes (e.g. a monitor plugged in after startup). Remember each
+-- client's screen by output name and its tags instead.
+awesome.register_xproperty("awesome_restore_tags", "string")
+
+awesome.connect_signal("exit", function(restart)
+  if not restart then return end
+  for _, c in ipairs(client.get()) do
+    local indices = {}
+    for _, t in ipairs(c:tags()) do
+      table.insert(indices, t.index)
+    end
+    c:set_xproperty("awesome_restore_tags", next(c.screen.outputs) .. ":" .. table.concat(indices, ","))
+  end
+end)
+
+client.connect_signal("manage", function(c)
+  if not awesome.startup then return end
+  local output, indices = (c:get_xproperty("awesome_restore_tags") or ""):match("^(.-):(.*)$")
+  local s = output and screen_by_output(output)
+  if not s then return end
+  local tags = {}
+  for i in indices:gmatch("%d+") do
+    table.insert(tags, s.tags[tonumber(i)])
+  end
+  if #tags > 0 then
+    c.screen = s
+    c:tags(tags)
+  end
+end)
+
 -- Add a titlebar if titlebars_enabled is set to true in the rules.
 client.connect_signal("request::titlebars", function(c)
     -- Custom
