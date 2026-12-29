@@ -309,6 +309,9 @@ local bar_spr   = wibox.widget.textbox(markup.font("Tamzen 3", " ") .. markup.fo
 -- Claude Code sessions
 local claudewidget = require("claudewidget").new({ font = "xos4 Terminus 11", separator = bar_spr })
 
+-- Qwen Code sessions
+local qwenwidget = require("qwenwidget").new({ font = "xos4 Terminus 11", separator = bar_spr })
+
 function theme.at_screen_connect(s)
     -- Quake application
     -- s.quake = lain.util.quake({ app = awful.util.terminal })
@@ -372,6 +375,8 @@ function theme.at_screen_connect(s)
             --fswidget,
             --bar_spr,
             claudewidget,
+            bar_spr,
+            qwenwidget,
             bar_spr,
             volicon,
             volumewidget,
